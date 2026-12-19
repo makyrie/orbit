@@ -96,6 +96,7 @@ require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-rest-notification.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-client-ip.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-rate-limiter.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-event-import-parser.php';
+require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-event-import-fetcher.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-routes.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-shortcodes.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-spam.php';
