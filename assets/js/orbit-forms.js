@@ -1004,4 +1004,204 @@
 			.replace( /[^a-z0-9]+/g, '-' )
 			.replace( /^-+|-+$/g, '' );
 	} );
+
+	/**
+	 * Event link import on the New Activity form.
+	 *
+	 * Reads a pasted event page through the event-import endpoint and fills
+	 * only the form fields that are still empty when the answer arrives. It
+	 * never submits the form: the poster reviews, picks a tier, and posts.
+	 * Status text is built only from fixed localized strings, never from
+	 * anything the fetched page said.
+	 */
+
+	/**
+	 * Client timeout for an import. Longer than the server's 8-second fetch
+	 * budget so a slow page comes back as a reason code, not a timeout.
+	 */
+	var IMPORT_TIMEOUT_MS = 12000;
+
+	/** Prefill keys mapped to the New Activity field each one fills. */
+	var IMPORT_FIELDS = {
+		title: 'orbit-title',
+		date_time: 'orbit-date-time',
+		location_name: 'orbit-location-name',
+		location_address: 'orbit-location-address',
+		description: 'orbit-description',
+		url: 'orbit-url'
+	};
+
+	/** Reason codes mapped to the localized lead sentence for that outcome. */
+	var IMPORT_REASON_STRINGS = {
+		no_event_data: 'noEventData',
+		blocked: 'blocked',
+		login_required: 'loginRequired',
+		fetch_failed: 'fetchFailed'
+	};
+
+	/**
+	 * Show an import status message in the region's persistent live region.
+	 *
+	 * @param {HTMLElement} status - The role="status" element.
+	 * @param {string}      text   - Message text.
+	 * @param {string}      type   - pending, success, notice, or error.
+	 */
+	function setImportStatus( status, text, type ) {
+		status.textContent = text;
+		status.className = 'orbit-import__status orbit-import__status--' + type;
+	}
+
+	/**
+	 * Fill empty fields from an import result and describe what happened.
+	 *
+	 * @param {HTMLFormElement} form    - The New Activity form.
+	 * @param {Object}          result  - Endpoint response body.
+	 * @param {Object}          strings - orbitForms.strings.import.
+	 * @return {string} Status message.
+	 */
+	function applyImport( form, result, strings ) {
+		if ( ! result || result.reason === 'invalid_url' ) {
+			return strings.invalidUrl;
+		}
+
+		var prefill     = result.prefill || {};
+		var notes       = result.notes || [];
+		var timeMissing = notes.indexOf( 'time_not_provided' ) !== -1;
+		var filled      = [];
+		var kept        = [];
+		var byHand      = [];
+
+		Object.keys( IMPORT_FIELDS ).forEach( function ( key ) {
+			var field = form.querySelector( '#' + IMPORT_FIELDS[ key ] );
+			if ( ! field ) {
+				return;
+			}
+
+			var label   = strings.fields[ key ];
+			var value   = typeof prefill[ key ] === 'string' ? prefill[ key ] : '';
+			var current = field.value.trim();
+
+			if ( value ) {
+				// Re-checked now, not when Import was pressed: never overwrite typing.
+				if ( current === '' ) {
+					field.value = value;
+					// A datetime-local input rejects malformed values by emptying itself.
+					( field.value !== '' ? filled : byHand ).push( label );
+				} else if ( current !== value.trim() ) {
+					kept.push( label );
+				}
+				return;
+			}
+
+			if ( key !== 'url' && current === '' && ! ( key === 'date_time' && timeMissing ) ) {
+				byHand.push( label );
+			}
+		} );
+
+		var list  = function ( template, labels ) {
+			return template.replace( '%s', labels.join( ', ' ) );
+		};
+		var parts = [];
+
+		if ( result.reason !== 'ok' ) {
+			parts.push( strings[ IMPORT_REASON_STRINGS[ result.reason ] || 'fetchFailed' ] );
+		}
+		if ( filled.length ) {
+			parts.push( list( strings.filled, filled ) );
+		}
+		if ( kept.length ) {
+			parts.push( list( strings.kept, kept ) );
+			if ( ! filled.length ) {
+				parts.push( strings.nothingChanged );
+			}
+		}
+		if ( timeMissing && form.querySelector( '#' + IMPORT_FIELDS.date_time ).value === '' ) {
+			parts.push( strings.timeMissing );
+		}
+		if ( byHand.length ) {
+			parts.push( list( strings.fillByHand, byHand ) );
+		}
+		if ( filled.length ) {
+			parts.push( strings.review );
+		}
+
+		return parts.join( ' ' );
+	}
+
+	/**
+	 * Run one import for an import region.
+	 *
+	 * @param {HTMLElement} region - The [data-orbit-import] element.
+	 */
+	function runImport( region ) {
+		// Own in-flight guard, separate from the form's submit guard.
+		if ( region.dataset.orbitInFlight === '1' ) {
+			return;
+		}
+
+		var form    = region.closest( 'form' );
+		var input   = region.querySelector( '#orbit-import-url' );
+		var button  = region.querySelector( '[data-orbit-import-button]' );
+		var status  = region.querySelector( '[data-orbit-import-status]' );
+		var strings = orbitForms.strings.import;
+
+		if ( ! form || ! input || ! button || ! status ) {
+			return;
+		}
+
+		var url = input.value.trim();
+		if ( url === '' ) {
+			setImportStatus( status, strings.empty, 'error' );
+			input.focus();
+			return;
+		}
+
+		region.dataset.orbitInFlight = '1';
+		button.disabled = true;
+		setImportStatus( status, strings.reading, 'pending' );
+
+		apiRequest( 'event-import', 'POST', { url: url }, IMPORT_TIMEOUT_MS )
+			.then( function ( result ) {
+				var type = 'notice';
+				if ( result && result.reason === 'ok' ) {
+					type = 'success';
+				} else if ( ! result || result.reason === 'invalid_url' ) {
+					type = 'error';
+				}
+				setImportStatus( status, applyImport( form, result, strings ), type );
+			} )
+			.catch( function ( err ) {
+				var limited = err && err.data && err.data.status === 429;
+				setImportStatus( status, limited ? strings.rateLimited : strings.failed, 'error' );
+			} )
+			.finally( function () {
+				delete region.dataset.orbitInFlight;
+				button.disabled = false;
+			} );
+	}
+
+	document.addEventListener( 'click', function ( e ) {
+		var button = e.target && e.target.closest ? e.target.closest( '[data-orbit-import-button]' ) : null;
+		if ( ! button ) {
+			return;
+		}
+		e.preventDefault();
+		var region = button.closest( '[data-orbit-import]' );
+		if ( region ) {
+			runImport( region );
+		}
+	} );
+
+	// Enter (including a phone keyboard's Go key) in the import field imports
+	// instead of submitting the New Activity form.
+	document.addEventListener( 'keydown', function ( e ) {
+		if ( e.key !== 'Enter' || e.isComposing || ! e.target || e.target.id !== 'orbit-import-url' ) {
+			return;
+		}
+		e.preventDefault();
+		var region = e.target.closest( '[data-orbit-import]' );
+		if ( region ) {
+			runImport( region );
+		}
+	} );
 } )();

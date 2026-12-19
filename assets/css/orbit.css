@@ -458,6 +458,58 @@ button.orbit-btn-link {
 	border-radius: 0 var(--orbit-radius) var(--orbit-radius) 0;
 }
 
+/* ---- Event link import (New Activity form) ---- */
+
+.orbit-import {
+	padding-bottom: var(--orbit-spacing);
+	border-bottom: var(--orbit-border-width) solid var(--orbit-color-border);
+}
+
+/* Field and button share a row; on narrow screens the button wraps below. */
+.orbit-import__row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--orbit-spacing-sm);
+	align-items: stretch;
+}
+
+.orbit-import__row input[type="url"] {
+	flex: 1 1 16rem;
+	min-width: 0;
+	width: auto;
+}
+
+.orbit-import__status {
+	padding: 0.75em 1em;
+	margin: var(--orbit-spacing-sm) 0 0;
+	border-radius: var(--orbit-radius);
+	font-size: var(--orbit-font-size-sm);
+	color: var(--orbit-color-text);
+}
+
+/* The live region stays rendered (never display: none) so screen readers
+ * announce updates; it collapses to nothing until it has text. */
+.orbit-import__status:empty {
+	padding: 0;
+	margin: 0;
+}
+
+.orbit-import__status--pending {
+	padding: 0;
+	color: var(--orbit-color-muted);
+}
+
+.orbit-import__status--success {
+	background-color: var(--orbit-color-bg-success);
+}
+
+.orbit-import__status--notice,
+.orbit-import__status--error {
+	background-color: var(--orbit-color-bg-error);
+	border-left: 3px solid var(--orbit-color-primary);
+	border-radius: 0 var(--orbit-radius) var(--orbit-radius) 0;
+}
+
 /* ---- Notices ---- */
 
 .orbit-notice {
