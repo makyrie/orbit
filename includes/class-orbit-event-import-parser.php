@@ -1,0 +1,412 @@
+<?php
+/**
+ * Reads event details out of a fetched web page.
+ *
+ * Pure function of HTML plus the final URL: no network access, no stored state,
+ * and no URL found in the page is ever followed.
+ *
+ * @package Orbit
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Class Orbit_Event_Import_Parser
+ */
+class Orbit_Event_Import_Parser {
+
+	/**
+	 * Largest page, in bytes, that will be parsed.
+	 */
+	const MAX_HTML_BYTES = 1048576;
+
+	/**
+	 * Longest description, in characters.
+	 */
+	const MAX_DESCRIPTION_LENGTH = 5000;
+
+	/**
+	 * Longest title or location name, in characters.
+	 */
+	const MAX_TITLE_LENGTH = 300;
+
+	/**
+	 * Parse a page into form prefill values.
+	 *
+	 * @param string $html      Page HTML.
+	 * @param string $final_url URL the HTML was finally fetched from.
+	 * @return array {
+	 *     @type bool     $found   True when an Event was read from the page.
+	 *     @type string   $reason  'ok' or 'no_event_data'.
+	 *     @type array    $prefill Only keys with values: title, date_time (YYYY-MM-DDTHH:mm),
+	 *                             location_name, location_address, description.
+	 *     @type string[] $notes   Machine codes the browser maps to localized text.
+	 * }
+	 */
+	public static function parse( $html, $final_url ) {
+		$result = array(
+			'found'   => false,
+			'reason'  => 'no_event_data',
+			'prefill' => array(),
+			'notes'   => array(),
+		);
+
+		$html = (string) $html;
+		if ( '' === trim( $html ) || strlen( $html ) > self::MAX_HTML_BYTES ) {
+			return $result;
+		}
+
+		$xpath = self::load_xpath( $html );
+		if ( null === $xpath ) {
+			return $result;
+		}
+
+		$event = self::select_event( self::collect_events( $xpath ), (string) $final_url );
+		if ( null === $event ) {
+			$title = self::fallback_title( $xpath );
+			if ( '' !== $title ) {
+				$result['prefill']['title'] = $title;
+			}
+			return $result;
+		}
+
+		$prefill = array();
+
+		$title = self::clean_line( self::string_value( $event, 'name' ), self::MAX_TITLE_LENGTH, true );
+		if ( '' !== $title ) {
+			$prefill['title'] = $title;
+		}
+
+		$date_time = self::wall_clock_time( isset( $event['startDate'] ) ? $event['startDate'] : '' );
+		if ( '' !== $date_time ) {
+			$prefill['date_time'] = $date_time;
+		} else {
+			$result['notes'][] = 'time_not_provided';
+		}
+
+		$location = self::read_location( isset( $event['location'] ) ? $event['location'] : null );
+		if ( '' !== $location['name'] ) {
+			$prefill['location_name'] = $location['name'];
+		}
+		if ( '' !== $location['address'] ) {
+			$prefill['location_address'] = $location['address'];
+		}
+
+		$description = self::clean_text( self::string_value( $event, 'description' ), true );
+		if ( '' !== $description ) {
+			$prefill['description'] = mb_substr( $description, 0, self::MAX_DESCRIPTION_LENGTH, 'UTF-8' );
+		}
+
+		$result['found']   = true;
+		$result['reason']  = 'ok';
+		$result['prefill'] = $prefill;
+
+		return $result;
+	}
+
+	/**
+	 * Load HTML as UTF-8 and return an XPath handle, restoring libxml error state.
+	 *
+	 * @param string $html Page HTML.
+	 * @return DOMXPath|null Null when the markup could not be loaded.
+	 */
+	private static function load_xpath( $html ) {
+		$previous = libxml_use_internal_errors( true );
+		$doc      = new DOMDocument();
+		$loaded   = $doc->loadHTML( '<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+
+		return $loaded ? new DOMXPath( $doc ) : null;
+	}
+
+	/**
+	 * Collect every Event object from all JSON-LD blocks.
+	 *
+	 * @param DOMXPath $xpath Page handle.
+	 * @return array[] Event objects.
+	 */
+	private static function collect_events( DOMXPath $xpath ) {
+		$events  = array();
+		$scripts = $xpath->query( '//script[translate(@type,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="application/ld+json"]' );
+		if ( false === $scripts ) {
+			return $events;
+		}
+
+		foreach ( $scripts as $script ) {
+			$data = json_decode( trim( $script->textContent ), true );
+			if ( is_array( $data ) ) {
+				self::walk_json_ld( $data, $events );
+			}
+		}
+
+		return $events;
+	}
+
+	/**
+	 * Flatten top-level arrays and @graph, gathering Event objects.
+	 *
+	 * @param array $node   Decoded JSON-LD node.
+	 * @param array $events Collected events, by reference.
+	 */
+	private static function walk_json_ld( array $node, array &$events ) {
+		if ( array_keys( $node ) === range( 0, count( $node ) - 1 ) ) {
+			foreach ( $node as $child ) {
+				if ( is_array( $child ) ) {
+					self::walk_json_ld( $child, $events );
+				}
+			}
+			return;
+		}
+
+		if ( isset( $node['@graph'] ) && is_array( $node['@graph'] ) ) {
+			self::walk_json_ld( $node['@graph'], $events );
+		}
+
+		if ( self::is_event_type( isset( $node['@type'] ) ? $node['@type'] : null ) ) {
+			$events[] = $node;
+		}
+	}
+
+	/**
+	 * Whether a JSON-LD @type names an Event or one of its subtypes.
+	 *
+	 * @param mixed $type String or array of types, with or without a schema.org prefix.
+	 * @return bool
+	 */
+	private static function is_event_type( $type ) {
+		foreach ( (array) $type as $name ) {
+			if ( ! is_string( $name ) ) {
+				continue;
+			}
+			if ( 1 === preg_match( '#(?:^|[/:])[A-Za-z]*Event$#', $name ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Choose the Event describing the fetched page.
+	 *
+	 * @param array[] $events    Candidate events.
+	 * @param string  $final_url Final fetched URL.
+	 * @return array|null Null when there is no single clear Event.
+	 */
+	private static function select_event( array $events, $final_url ) {
+		if ( 1 === count( $events ) ) {
+			return $events[0];
+		}
+
+		$wanted = untrailingslashit( $final_url );
+		foreach ( $events as $event ) {
+			foreach ( array( 'url', '@id' ) as $key ) {
+				if ( isset( $event[ $key ] ) && is_string( $event[ $key ] ) && untrailingslashit( $event[ $key ] ) === $wanted ) {
+					return $event;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Title for a page with no Event: og:title, then the title element.
+	 *
+	 * @param DOMXPath $xpath Page handle.
+	 * @return string
+	 */
+	private static function fallback_title( DOMXPath $xpath ) {
+		$queries = array(
+			'//meta[@property="og:title"]/@content',
+			'//title',
+		);
+
+		foreach ( $queries as $query ) {
+			$nodes = $xpath->query( $query );
+			if ( $nodes && $nodes->length > 0 ) {
+				// The DOM has already decoded entities once.
+				$title = self::clean_line( $nodes->item( 0 )->textContent, self::MAX_TITLE_LENGTH, false );
+				if ( '' !== $title ) {
+					return $title;
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Read location name and address.
+	 *
+	 * @param mixed $location Place, VirtualLocation, string, or a list of those.
+	 * @return array{name: string, address: string}
+	 */
+	private static function read_location( $location ) {
+		$empty = array(
+			'name'    => '',
+			'address' => '',
+		);
+
+		if ( is_string( $location ) ) {
+			$empty['name'] = self::clean_line( $location, self::MAX_TITLE_LENGTH, true );
+			return $empty;
+		}
+
+		if ( ! is_array( $location ) ) {
+			return $empty;
+		}
+
+		if ( array_keys( $location ) === range( 0, count( $location ) - 1 ) ) {
+			$online = false;
+			foreach ( $location as $item ) {
+				if ( is_array( $item ) && self::is_virtual( $item ) ) {
+					$online = true;
+					continue;
+				}
+				$read = self::read_location( $item );
+				if ( '' !== $read['name'] || '' !== $read['address'] ) {
+					return $read;
+				}
+			}
+			if ( $online ) {
+				$empty['name'] = 'Online';
+			}
+			return $empty;
+		}
+
+		if ( self::is_virtual( $location ) ) {
+			$empty['name'] = 'Online';
+			return $empty;
+		}
+
+		$empty['name']    = self::clean_line( self::string_value( $location, 'name' ), self::MAX_TITLE_LENGTH, true );
+		$empty['address'] = self::read_address( isset( $location['address'] ) ? $location['address'] : null );
+
+		return $empty;
+	}
+
+	/**
+	 * Whether a location node is a VirtualLocation.
+	 *
+	 * @param array $node Location node.
+	 * @return bool
+	 */
+	private static function is_virtual( array $node ) {
+		foreach ( (array) ( isset( $node['@type'] ) ? $node['@type'] : array() ) as $type ) {
+			if ( is_string( $type ) && 1 === preg_match( '/VirtualLocation$/', $type ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Join a postal address into one line.
+	 *
+	 * @param mixed $address PostalAddress object or string.
+	 * @return string
+	 */
+	private static function read_address( $address ) {
+		if ( is_string( $address ) ) {
+			return self::clean_line( $address, self::MAX_TITLE_LENGTH, true );
+		}
+		if ( ! is_array( $address ) ) {
+			return '';
+		}
+
+		$parts = array();
+		foreach ( array( 'streetAddress', 'addressLocality', 'addressRegion', 'postalCode', 'addressCountry' ) as $key ) {
+			$part = self::clean_line( self::string_value( $address, $key ), self::MAX_TITLE_LENGTH, true );
+			if ( '' !== $part ) {
+				$parts[] = $part;
+			}
+		}
+
+		return implode( ', ', $parts );
+	}
+
+	/**
+	 * Extract the written wall-clock time from an ISO 8601 value, never converting it.
+	 *
+	 * @param mixed $value startDate value.
+	 * @return string YYYY-MM-DDTHH:mm, or empty when no valid local clock time is given.
+	 */
+	private static function wall_clock_time( $value ) {
+		if ( ! is_string( $value ) ) {
+			return '';
+		}
+
+		$pattern = '/^\s*(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(Z|z|[+-]\d{2}(?::?\d{2})?)?\s*$/';
+		if ( 1 !== preg_match( $pattern, $value, $m ) ) {
+			return '';
+		}
+
+		// A UTC-only time says nothing about the event's own clock.
+		if ( isset( $m[6] ) && 'z' === strtolower( $m[6] ) ) {
+			return '';
+		}
+
+		if ( ! checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) || (int) $m[4] > 23 || (int) $m[5] > 59 ) {
+			return '';
+		}
+
+		return sprintf( '%s-%s-%sT%s:%s', $m[1], $m[2], $m[3], $m[4], $m[5] );
+	}
+
+	/**
+	 * Read a string field from a JSON-LD node.
+	 *
+	 * @param array  $node Node.
+	 * @param string $key  Field name.
+	 * @return string Empty when missing or not a string.
+	 */
+	private static function string_value( array $node, $key ) {
+		return ( isset( $node[ $key ] ) && is_string( $node[ $key ] ) ) ? $node[ $key ] : '';
+	}
+
+	/**
+	 * Clean single-line text and truncate it by characters.
+	 *
+	 * @param string $text   Raw text.
+	 * @param int    $max    Maximum characters.
+	 * @param bool   $decode Whether to decode HTML entities (once).
+	 * @return string
+	 */
+	private static function clean_line( $text, $max, $decode ) {
+		$text = self::clean_text( $text, $decode );
+		$text = trim( (string) preg_replace( '/\s+/u', ' ', $text ) );
+
+		return mb_substr( $text, 0, $max, 'UTF-8' );
+	}
+
+	/**
+	 * Convert HTML-ish text to plain text, keeping block and line breaks as newlines.
+	 *
+	 * Entities are decoded once, and tags are stripped after decoding so decoded markup cannot survive.
+	 *
+	 * @param string $text   Raw text.
+	 * @param bool   $decode Whether to decode HTML entities (once).
+	 * @return string
+	 */
+	private static function clean_text( $text, $decode ) {
+		$text = (string) $text;
+		if ( $decode ) {
+			$text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		}
+
+		$text = (string) preg_replace( '#<\s*br\s*/?\s*>#i', "\n", $text );
+		$text = (string) preg_replace( '#</?\s*(?:p|div|li|ul|ol|h[1-6]|blockquote|tr|section|article)\b[^>]*>#i', "\n", $text );
+		$text = strip_tags( $text );
+
+		$lines = array();
+		foreach ( preg_split( '/\R/u', $text ) as $line ) {
+			$line = trim( $line );
+			if ( '' !== $line ) {
+				$lines[] = $line;
+			}
+		}
+
+		return implode( "\n", $lines );
+	}
+}
