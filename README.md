@@ -240,6 +240,7 @@ All endpoints are under `/wp-json/orbit/v1/`.
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
 | POST | `/activities` | Create activity |
+| POST | `/event-import` | Read a pasted public event page and return values to prefill the new-activity form (nothing is saved; 20 per hour) |
 | PATCH | `/activities/{id}` | Update activity |
 | DELETE | `/activities/{id}` | Cancel activity |
 | GET | `/activities/{id}/responses` | View responses |
