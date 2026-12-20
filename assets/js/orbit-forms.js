@@ -1115,6 +1115,9 @@
 				parts.push( strings.nothingChanged );
 			}
 		}
+		if ( notes.indexOf( 'link_query_removed' ) !== -1 && filled.indexOf( strings.fields.url ) !== -1 ) {
+			parts.push( strings.linkCleaned );
+		}
 		if ( timeMissing && form.querySelector( '#' + IMPORT_FIELDS.date_time ).value === '' ) {
 			parts.push( strings.timeMissing );
 		}

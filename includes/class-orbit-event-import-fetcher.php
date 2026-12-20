@@ -97,7 +97,9 @@ class Orbit_Event_Import_Fetcher {
 	/**
 	 * Fetch a public event page.
 	 *
-	 * @param string $url Address the poster pasted.
+	 * @param string     $url      Address the poster pasted.
+	 * @param float|null $deadline Optional time, from now(), by which every hop must finish. Lets
+	 *                             several fetches share one budget. Defaults to TIME_BUDGET from now.
 	 * @return array {
 	 *     Outcome of the fetch.
 	 *
@@ -107,9 +109,9 @@ class Orbit_Event_Import_Fetcher {
 	 *     @type string $charset   Charset declared by the response. Empty unless reason is ok.
 	 * }
 	 */
-	public static function fetch( $url ) {
+	public static function fetch( $url, $deadline = null ) {
 		$url       = is_string( $url ) ? trim( $url ) : '';
-		$deadline  = self::now() + self::TIME_BUDGET;
+		$deadline  = null === $deadline ? self::now() + self::TIME_BUDGET : (float) $deadline;
 		$redirects = 0;
 
 		while ( true ) {
@@ -612,11 +614,11 @@ class Orbit_Event_Import_Fetcher {
 	}
 
 	/**
-	 * Current time in seconds.
+	 * Current time in seconds, on the clock fetch() deadlines use.
 	 *
 	 * @return float
 	 */
-	private static function now() {
+	public static function now() {
 		return is_callable( self::$clock ) ? (float) call_user_func( self::$clock ) : microtime( true );
 	}
 }

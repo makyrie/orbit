@@ -60,34 +60,61 @@ class Orbit_REST_Event_Import {
 			return new WP_Error( 'rate_limited', __( 'Too many imports in the last hour. Please fill in the form by hand or try again later.', 'orbit' ), array( 'status' => 429 ) );
 		}
 
-		$url     = (string) $request->get_param( 'url' );
-		$fetched = Orbit_Event_Import_Fetcher::fetch( $url );
+		$url      = (string) $request->get_param( 'url' );
+		$deadline = Orbit_Event_Import_Fetcher::now() + Orbit_Event_Import_Fetcher::TIME_BUDGET;
+		$result   = self::read( $url, $deadline );
 
 		// A link that failed the safety check never goes back to the form.
-		if ( 'invalid_url' === $fetched['reason'] ) {
+		if ( 'invalid_url' === $result['reason'] ) {
 			return self::response( false, 'invalid_url', array(), array() );
 		}
 
-		$prefill = array();
-		$notes   = array();
-		$found   = false;
-		$reason  = $fetched['reason'];
+		// Some sites hide event data on personalized links (Luma's ?tk= guest
+		// invites serve a noindex page). Try the same address without its query,
+		// within the same time budget. When that finds the event, the Link field
+		// gets the query-free address so a personal token never reaches subscribers.
+		$link    = $url;
+		$bare    = (string) strtok( $url, '?#' );
+		$has_qry = false !== strpos( $url, '?' ) && '' !== $bare;
 
-		if ( 'ok' === $reason ) {
-			$parsed  = Orbit_Event_Import_Parser::parse( self::to_utf8( $fetched['body'], $fetched['charset'] ), $fetched['final_url'] );
-			$found   = $parsed['found'];
-			$reason  = $parsed['reason'];
-			$prefill = $parsed['prefill'];
-			$notes   = $parsed['notes'];
+		if ( 'no_event_data' === $result['reason'] && $has_qry && Orbit_Event_Import_Fetcher::now() < $deadline ) {
+			$retry = self::read( $bare, $deadline );
+			if ( $retry['found'] ) {
+				$result            = $retry;
+				$result['notes'][] = 'link_query_removed';
+				$link              = $bare;
+			}
 		}
 
-		// The pasted link fills the Link field whether or not the page could be read.
-		$link = esc_url_raw( $url, array( 'http', 'https' ) );
+		// The link fills the Link field whether or not the page could be read.
+		$link = esc_url_raw( $link, array( 'http', 'https' ) );
 		if ( '' !== $link ) {
-			$prefill['url'] = $link;
+			$result['prefill']['url'] = $link;
 		}
 
-		return self::response( $found, $reason, $prefill, $notes );
+		return self::response( $result['found'], $result['reason'], $result['prefill'], $result['notes'] );
+	}
+
+	/**
+	 * Fetch one address and parse it.
+	 *
+	 * @param string $url      Address to read.
+	 * @param float  $deadline Shared time budget deadline, on the fetcher's clock.
+	 * @return array{found: bool, reason: string, prefill: array, notes: string[]}
+	 */
+	private static function read( $url, $deadline ) {
+		$fetched = Orbit_Event_Import_Fetcher::fetch( $url, $deadline );
+
+		if ( 'ok' !== $fetched['reason'] ) {
+			return array(
+				'found'   => false,
+				'reason'  => $fetched['reason'],
+				'prefill' => array(),
+				'notes'   => array(),
+			);
+		}
+
+		return Orbit_Event_Import_Parser::parse( self::to_utf8( $fetched['body'], $fetched['charset'] ), $fetched['final_url'] );
 	}
 
 	/**

@@ -451,6 +451,7 @@ function orbit_enqueue_scripts() {
 					'fillByHand'     => __( 'Fill in by hand: %s.', 'orbit' ),
 					'nothingChanged' => __( 'Nothing changed — those fields already had text.', 'orbit' ),
 					'timeMissing'    => __( "The page doesn't give a local start time, so enter the date and time yourself.", 'orbit' ),
+					'linkCleaned'    => __( 'The Link leaves out the part after "?" in what you pasted, which can be a personal invite or tracking code.', 'orbit' ),
 					'review'         => __( 'Check the details and pick a commitment level before you post.', 'orbit' ),
 					'fields'         => array(
 						'title'            => __( 'Title', 'orbit' ),
