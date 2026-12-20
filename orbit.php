@@ -383,6 +383,24 @@ Orbit_Spam::register();
 add_action( 'init', array( 'Orbit_Shortcodes', 'register' ) );
 
 /**
+ * Cache-busting version for a plugin asset: the file's modified time.
+ *
+ * Assets are served with a 7-day browser and CDN cache, so the `?ver=` must
+ * change whenever the file does. ORBIT_VERSION can't carry that: the consent
+ * ledger stamps it as the policy version, so it is bumped only for policy
+ * changes and a code-only deploy would otherwise leave browsers running the
+ * previous script. Deploys write every file, so each deploy gets a new value.
+ *
+ * @param string $relative_path Path from the plugin root, e.g. 'assets/js/orbit-forms.js'.
+ * @return string Version string; ORBIT_VERSION if the file can't be read.
+ */
+function orbit_asset_version( $relative_path ) {
+	$mtime = @filemtime( ORBIT_PLUGIN_DIR . $relative_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a missing file falls back below.
+
+	return false === $mtime ? ORBIT_VERSION : (string) $mtime;
+}
+
+/**
  * Enqueue frontend scripts on pages that use Orbit shortcodes or routes.
  */
 function orbit_enqueue_scripts() {
@@ -404,14 +422,14 @@ function orbit_enqueue_scripts() {
 		'orbit',
 		plugins_url( 'assets/css/orbit.css', ORBIT_PLUGIN_FILE ),
 		array(),
-		ORBIT_VERSION
+		orbit_asset_version( 'assets/css/orbit.css' )
 	);
 
 	wp_enqueue_script(
 		'orbit-forms',
 		plugins_url( 'assets/js/orbit-forms.js', ORBIT_PLUGIN_FILE ),
 		array(),
-		ORBIT_VERSION,
+		orbit_asset_version( 'assets/js/orbit-forms.js' ),
 		true
 	);
 
