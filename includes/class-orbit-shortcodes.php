@@ -861,6 +861,17 @@ class Orbit_Shortcodes {
 		echo self::render_required_note();
 		echo '<form method="post" class="orbit-form" data-orbit-api="activities" data-profile-id="' . esc_attr( $profile->id ) . '">';
 
+		// Import region. The field has no name, so the normal submit never sends it.
+		echo '<div class="orbit-form-group orbit-import" data-orbit-import>';
+		echo '<label for="orbit-import-url">' . esc_html__( 'Import from an event link', 'orbit' ) . '</label>';
+		echo '<p class="orbit-help" id="orbit-import-help">' . esc_html__( 'Paste a link from Luma, Meetup, Eventbrite, or a similar event page to fill in the details below. Nothing is posted until you press Create activity.', 'orbit' ) . '</p>';
+		echo '<div class="orbit-import__row">';
+		echo '<input type="url" id="orbit-import-url" inputmode="url" autocomplete="off" aria-describedby="orbit-import-help" placeholder="' . esc_attr__( 'https://lu.ma/your-event', 'orbit' ) . '">';
+		echo '<button type="button" class="orbit-btn" data-orbit-import-button>' . esc_html__( 'Import', 'orbit' ) . '</button>';
+		echo '</div>';
+		echo '<p class="orbit-import__status" role="status" aria-live="polite" data-orbit-import-status></p>';
+		echo '</div>';
+
 		echo '<div class="orbit-form-group">';
 		echo '<label for="orbit-title">' . esc_html__( 'Title', 'orbit' ) . ' <span class="orbit-required-mark" aria-hidden="true">*</span></label>';
 		echo '<input type="text" id="orbit-title" name="title" maxlength="300" required>';

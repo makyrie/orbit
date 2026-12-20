@@ -95,6 +95,9 @@ require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-rest-profile.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-rest-notification.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-client-ip.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-rate-limiter.php';
+require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-event-import-parser.php';
+require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-event-import-fetcher.php';
+require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-rest-event-import.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-routes.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-shortcodes.php';
 require_once ORBIT_PLUGIN_DIR . 'includes/class-orbit-spam.php';
@@ -430,6 +433,35 @@ function orbit_enqueue_scripts() {
 				'retract'            => __( 'Cancel RSVP', 'orbit' ),
 				'timeout'            => __( 'The request timed out. Please try again.', 'orbit' ),
 				'logIn'              => __( 'Log in', 'orbit' ),
+				'import'             => array(
+					'reading'        => __( 'Reading the event page…', 'orbit' ),
+					'empty'          => __( 'Paste an event link first.', 'orbit' ),
+					'invalidUrl'     => __( "That link can't be imported. Check that it's a public web page address, or fill in the details by hand.", 'orbit' ),
+					'noEventData'    => __( "That page doesn't list event details Perihelion can read.", 'orbit' ),
+					'blocked'        => __( "That site didn't let Perihelion read the page.", 'orbit' ),
+					'loginRequired'  => __( "That page needs a login, so Perihelion can't read it.", 'orbit' ),
+					'fetchFailed'    => __( "Perihelion couldn't read that page.", 'orbit' ),
+					'rateLimited'    => __( "You've imported a lot of links in the last hour. Fill in the details by hand, or try again later.", 'orbit' ),
+					'failed'         => __( "The import didn't finish. Try again, or fill in the details by hand.", 'orbit' ),
+					/* translators: %s: comma-separated list of form field names */
+					'filled'         => __( 'Filled in: %s.', 'orbit' ),
+					/* translators: %s: comma-separated list of form field names */
+					'kept'           => __( 'Kept what you typed: %s.', 'orbit' ),
+					/* translators: %s: comma-separated list of form field names */
+					'fillByHand'     => __( 'Fill in by hand: %s.', 'orbit' ),
+					'nothingChanged' => __( 'Nothing changed — those fields already had text.', 'orbit' ),
+					'timeMissing'    => __( "The page doesn't give a local start time, so enter the date and time yourself.", 'orbit' ),
+					'linkCleaned'    => __( 'The Link leaves out the part after "?" in what you pasted, which can be a personal invite or tracking code.', 'orbit' ),
+					'review'         => __( 'Check the details and pick a commitment level before you post.', 'orbit' ),
+					'fields'         => array(
+						'title'            => __( 'Title', 'orbit' ),
+						'date_time'        => __( 'Date & time', 'orbit' ),
+						'location_name'    => __( 'Location name', 'orbit' ),
+						'location_address' => __( 'Location address', 'orbit' ),
+						'description'      => __( 'Description', 'orbit' ),
+						'url'              => __( 'Link', 'orbit' ),
+					),
+				),
 			),
 		)
 	);
