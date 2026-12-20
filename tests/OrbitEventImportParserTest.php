@@ -287,6 +287,21 @@ class OrbitEventImportParserTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A bare "<" in text is kept, while real tags, comments and script bodies are removed.
+	 */
+	public function test_bare_less_than_is_kept_and_only_markup_is_removed() {
+		$result = $this->parse_event(
+			array(
+				'name'        => 'We <3 bugs',
+				'description' => 'Tickets <$20 each, free for kids < 5.<!-- note --><script>alert(1)</script><em>Bring</em> friends',
+			)
+		);
+
+		$this->assertSame( 'We <3 bugs', $result['prefill']['title'] );
+		$this->assertSame( 'Tickets <$20 each, free for kids < 5.Bring friends', $result['prefill']['description'] );
+	}
+
+	/**
 	 * Long names are cut to 300 characters and long descriptions to 5000, counting characters.
 	 */
 	public function test_long_values_are_truncated() {

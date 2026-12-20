@@ -145,6 +145,7 @@ class OrbitEventImportFetcherTest extends WP_UnitTestCase {
 			'dot local'          => array( 'http://printer.local/' ),
 			'dot localhost'      => array( 'http://app.localhost/' ),
 			'dot internal'       => array( 'http://metadata.internal/' ),
+			'trailing dot host'  => array( 'https://example.com./' ),
 		);
 	}
 
@@ -445,6 +446,16 @@ class OrbitEventImportFetcherTest extends WP_UnitTestCase {
 	public function test_a_redirect_to_a_host_resolving_privately_is_invalid_url_and_not_requested() {
 		$this->dns['rebind.example.org'] = array( '192.168.1.10' );
 		$this->routes['https://short.example.com/x'] = $this->redirect( 'https://rebind.example.org/' );
+
+		$result = Orbit_Event_Import_Fetcher::fetch( 'https://short.example.com/x' );
+
+		$this->assertSame( 'invalid_url', $result['reason'] );
+		$this->assertCount( 1, $this->requests );
+	}
+
+	public function test_a_redirect_to_a_trailing_dot_host_is_invalid_url_and_not_requested() {
+		$this->dns['events.example.org'] = array( '93.184.216.34' );
+		$this->routes['https://short.example.com/x'] = $this->redirect( 'https://events.example.org./e/1' );
 
 		$result = Orbit_Event_Import_Fetcher::fetch( 'https://short.example.com/x' );
 

@@ -411,7 +411,10 @@ class Orbit_Event_Import_Parser {
 
 		$text = (string) preg_replace( '#<\s*br\s*/?\s*>#i', "\n", $text );
 		$text = (string) preg_replace( '#</?\s*(?:p|div|li|ul|ol|h[1-6]|blockquote|tr|section|article)\b[^>]*>#i', "\n", $text );
-		$text = strip_tags( $text );
+		// Remove only tag-shaped markup: strip_tags() would drop everything after a bare "<" such as "<3" or "<$20".
+		$text = (string) preg_replace( '#<(script|style)\b[^>]*>.*?</\1\s*>#is', '', $text );
+		$text = (string) preg_replace( '#<!--.*?-->#s', '', $text );
+		$text = (string) preg_replace( '#</?[a-z][a-z0-9-]*(?:\s[^>]*)?/?>#i', '', $text );
 
 		$lines = array();
 		foreach ( preg_split( '/\R/u', $text ) as $line ) {

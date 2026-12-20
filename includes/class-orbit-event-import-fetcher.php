@@ -383,7 +383,16 @@ class Orbit_Event_Import_Fetcher {
 			return null;
 		}
 
-		$host = rtrim( strtolower( $parts['host'] ), '.' );
+		/*
+		 * A fully qualified name with a trailing dot is refused, not normalized: cURL
+		 * would request "host." while the pin covers "host", miss the pin, and do its
+		 * own DNS lookup, reopening rebinding between the check and the connection.
+		 */
+		if ( '.' === substr( $parts['host'], -1 ) ) {
+			return null;
+		}
+
+		$host = strtolower( $parts['host'] );
 
 		if ( ! self::is_allowed_hostname( $host ) ) {
 			return null;
