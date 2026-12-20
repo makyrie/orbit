@@ -167,7 +167,7 @@ class OrbitRestEventImportTest extends WP_UnitTestCase {
 		$this->assertSame( 'Spring Maker Meetup', $data['prefill']['title'] );
 		$this->assertSame( '2026-05-23T09:00', $data['prefill']['date_time'] );
 		$this->assertSame( 'Harbor Workshop', $data['prefill']['location_name'] );
-		$this->assertSame( '12 Quay Street, Yokohama, Kanagawa, 231-0001, JP', $data['prefill']['location_address'] );
+		$this->assertArrayNotHasKey( 'location_address', $data['prefill'] );
 		$this->assertStringContainsString( 'Bring something you made.', $data['prefill']['description'] );
 		$this->assertSame( 'https://events.example.com/spring-maker', $data['prefill']['url'] );
 		$this->assertSame( array(), $data['notes'] );

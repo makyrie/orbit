@@ -64,9 +64,10 @@ class OrbitEventImportParserTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A Luma-shaped page fills title, time, venue, address and plain description.
+	 * A Luma-shaped page fills title, time, venue and plain description, but
+	 * never the street address, which can go stale or be withheld.
 	 */
-	public function test_luma_shaped_page_fills_all_fields() {
+	public function test_luma_shaped_page_fills_all_fields_but_the_address() {
 		$result = Orbit_Event_Import_Parser::parse( $this->fixture( 'luma-event.html' ), self::FINAL_URL );
 
 		$this->assertTrue( $result['found'] );
@@ -75,9 +76,9 @@ class OrbitEventImportParserTest extends WP_UnitTestCase {
 		$this->assertSame( 'Spring Maker Meetup', $result['prefill']['title'] );
 		$this->assertSame( '2026-05-23T09:00', $result['prefill']['date_time'] );
 		$this->assertSame( 'Harbor Workshop', $result['prefill']['location_name'] );
-		$this->assertSame( '12 Quay Street, Yokohama, Kanagawa, 231-0001, JP', $result['prefill']['location_address'] );
+		$this->assertArrayNotHasKey( 'location_address', $result['prefill'] );
 		$this->assertSame(
-			"Join us for demos & coffee.\nBring something you made.\nLightning talks\nOpen bench",
+			"Join us for demos & coffee.\n\nBring something you made.\n\n- Lightning talks\n- Open bench",
 			$result['prefill']['description']
 		);
 	}
@@ -283,7 +284,52 @@ class OrbitEventImportParserTest extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( 'Fish &amp; Chips', $result['prefill']['title'] );
-		$this->assertSame( "Line one\nLine two\nItem A\nItem B\nPara bold", $result['prefill']['description'] );
+		$this->assertSame( "Line one\nLine two\n\n- Item A\n- Item B\n\nPara bold", $result['prefill']['description'] );
+	}
+
+	/**
+	 * Plain text gets a paragraph per line, the way Luma shows it: one blank
+	 * line between lines, with extra blank lines and edge whitespace folded away.
+	 */
+	public function test_plain_text_lines_become_paragraphs() {
+		$result = $this->parse_event(
+			array(
+				'name'        => 'Picnic',
+				'description' => "\n\nBring a blanket.\r\nSnacks provided.\n\n\n\n  Rain plan: the gazebo.  \n\n",
+			)
+		);
+
+		$this->assertSame( "Bring a blanket.\n\nSnacks provided.\n\nRain plan: the gazebo.", $result['prefill']['description'] );
+	}
+
+	/**
+	 * In an HTML description the markup decides the paragraphs; a raw newline
+	 * stays a single line break instead of becoming a paragraph.
+	 */
+	public function test_newlines_inside_html_follow_the_markup() {
+		$result = $this->parse_event(
+			array(
+				'name'        => 'Talk',
+				'description' => "<p>Doors at 6,\nstart at 7.</p>\n<p>Free.</p>",
+			)
+		);
+
+		$this->assertSame( "Doors at 6,\nstart at 7.\n\nFree.", $result['prefill']['description'] );
+	}
+
+	/**
+	 * Empty list items and back-to-back block tags never leave stray markers or
+	 * doubled blank lines.
+	 */
+	public function test_empty_list_items_and_nested_blocks_leave_no_gaps() {
+		$result = $this->parse_event(
+			array(
+				'name'        => 'Swap',
+				'description' => '<div><p>Intro</p></div><ul><li></li><li>One</li><li> </li><li>Two</li></ul><div><div><p>End</p></div></div>',
+			)
+		);
+
+		$this->assertSame( "Intro\n\n- One\n- Two\n\nEnd", $result['prefill']['description'] );
 	}
 
 	/**

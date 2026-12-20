@@ -39,7 +39,8 @@ class Orbit_Event_Import_Parser {
 	 *     @type bool     $found   True when an Event was read from the page.
 	 *     @type string   $reason  'ok' or 'no_event_data'.
 	 *     @type array    $prefill Only keys with values: title, date_time (YYYY-MM-DDTHH:mm),
-	 *                             location_name, location_address, description.
+	 *                             location_name, description. The street address
+	 *                             is never imported; see read_location_name().
 	 *     @type string[] $notes   Machine codes the browser maps to localized text.
 	 * }
 	 */
@@ -84,17 +85,14 @@ class Orbit_Event_Import_Parser {
 			$result['notes'][] = 'time_not_provided';
 		}
 
-		$location = self::read_location( isset( $event['location'] ) ? $event['location'] : null );
-		if ( '' !== $location['name'] ) {
-			$prefill['location_name'] = $location['name'];
-		}
-		if ( '' !== $location['address'] ) {
-			$prefill['location_address'] = $location['address'];
+		$location_name = self::read_location_name( isset( $event['location'] ) ? $event['location'] : null );
+		if ( '' !== $location_name ) {
+			$prefill['location_name'] = $location_name;
 		}
 
 		$description = self::clean_text( self::string_value( $event, 'description' ), true );
 		if ( '' !== $description ) {
-			$prefill['description'] = mb_substr( $description, 0, self::MAX_DESCRIPTION_LENGTH, 'UTF-8' );
+			$prefill['description'] = rtrim( mb_substr( $description, 0, self::MAX_DESCRIPTION_LENGTH, 'UTF-8' ) );
 		}
 
 		$result['found']   = true;
@@ -237,24 +235,23 @@ class Orbit_Event_Import_Parser {
 	}
 
 	/**
-	 * Read location name and address.
+	 * Read the venue name, never the street address.
+	 *
+	 * The address is left for the poster on purpose: it is the detail most likely
+	 * to change or be withheld until registration, and the activity's Link points
+	 * subscribers at the event page for the current one. The venue name stays so
+	 * subscribers know roughly where it is.
 	 *
 	 * @param mixed $location Place, VirtualLocation, string, or a list of those.
-	 * @return array{name: string, address: string}
+	 * @return string Venue name, 'Online', or ''.
 	 */
-	private static function read_location( $location ) {
-		$empty = array(
-			'name'    => '',
-			'address' => '',
-		);
-
+	private static function read_location_name( $location ) {
 		if ( is_string( $location ) ) {
-			$empty['name'] = self::clean_line( $location, self::MAX_TITLE_LENGTH, true );
-			return $empty;
+			return self::clean_line( $location, self::MAX_TITLE_LENGTH, true );
 		}
 
 		if ( ! is_array( $location ) ) {
-			return $empty;
+			return '';
 		}
 
 		if ( self::is_list( $location ) ) {
@@ -264,26 +261,19 @@ class Orbit_Event_Import_Parser {
 					$online = true;
 					continue;
 				}
-				$read = self::read_location( $item );
-				if ( '' !== $read['name'] || '' !== $read['address'] ) {
-					return $read;
+				$name = self::read_location_name( $item );
+				if ( '' !== $name ) {
+					return $name;
 				}
 			}
-			if ( $online ) {
-				$empty['name'] = 'Online';
-			}
-			return $empty;
+			return $online ? 'Online' : '';
 		}
 
 		if ( self::is_virtual( $location ) ) {
-			$empty['name'] = 'Online';
-			return $empty;
+			return 'Online';
 		}
 
-		$empty['name']    = self::clean_line( self::string_value( $location, 'name' ), self::MAX_TITLE_LENGTH, true );
-		$empty['address'] = self::read_address( isset( $location['address'] ) ? $location['address'] : null );
-
-		return $empty;
+		return self::clean_line( self::string_value( $location, 'name' ), self::MAX_TITLE_LENGTH, true );
 	}
 
 	/**
@@ -299,31 +289,6 @@ class Orbit_Event_Import_Parser {
 			}
 		}
 		return false;
-	}
-
-	/**
-	 * Join a postal address into one line.
-	 *
-	 * @param mixed $address PostalAddress object or string.
-	 * @return string
-	 */
-	private static function read_address( $address ) {
-		if ( is_string( $address ) ) {
-			return self::clean_line( $address, self::MAX_TITLE_LENGTH, true );
-		}
-		if ( ! is_array( $address ) ) {
-			return '';
-		}
-
-		$parts = array();
-		foreach ( array( 'streetAddress', 'addressLocality', 'addressRegion', 'postalCode', 'addressCountry' ) as $key ) {
-			$part = self::clean_line( self::string_value( $address, $key ), self::MAX_TITLE_LENGTH, true );
-			if ( '' !== $part ) {
-				$parts[] = $part;
-			}
-		}
-
-		return implode( ', ', $parts );
 	}
 
 	/**
@@ -395,7 +360,17 @@ class Orbit_Event_Import_Parser {
 	}
 
 	/**
-	 * Convert HTML-ish text to plain text, keeping block and line breaks as newlines.
+	 * Convert HTML-ish text to plain text that keeps its paragraphs and line breaks.
+	 *
+	 * The result is shaped for wpautop(), which renders activity descriptions: a
+	 * blank line starts a new paragraph and a single newline is a line break. So
+	 * block elements (and blank lines already in plain text) become one blank
+	 * line, <br> becomes a newline, and list items become "- " lines. Inline
+	 * formatting such as bold and italic is dropped.
+	 *
+	 * Plain text (no block or break markup) gets a paragraph per line: Luma's
+	 * structured data flattens each editor paragraph to a single newline, and
+	 * its event page shows every one of them as a separate paragraph.
 	 *
 	 * Entities are decoded once, and tags are stripped after decoding so decoded markup cannot survive.
 	 *
@@ -409,19 +384,36 @@ class Orbit_Event_Import_Parser {
 			$text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		}
 
+		if ( 1 !== preg_match( '#<\s*(?:br|p|div|li|ul|ol|h[1-6]|blockquote|tr|section|article)\b#i', $text ) ) {
+			$text = (string) preg_replace( '/\R/u', "\n\n", $text );
+		}
+
 		$text = (string) preg_replace( '#<\s*br\s*/?\s*>#i', "\n", $text );
-		$text = (string) preg_replace( '#</?\s*(?:p|div|li|ul|ol|h[1-6]|blockquote|tr|section|article)\b[^>]*>#i', "\n", $text );
+		$text = (string) preg_replace( '#<\s*li\b[^>]*>#i', "\n- ", $text );
+		$text = (string) preg_replace( '#</\s*li\s*>#i', '', $text );
+		$text = (string) preg_replace( '#</?\s*(?:p|div|ul|ol|h[1-6]|blockquote|tr|section|article)\b[^>]*>#i', "\n\n", $text );
 		// Remove only tag-shaped markup: strip_tags() would drop everything after a bare "<" such as "<3" or "<$20".
 		$text = (string) preg_replace( '#<(script|style)\b[^>]*>.*?</\1\s*>#is', '', $text );
 		$text = (string) preg_replace( '#<!--.*?-->#s', '', $text );
 		$text = (string) preg_replace( '#</?[a-z][a-z0-9-]*(?:\s[^>]*)?/?>#i', '', $text );
 
-		$lines = array();
+		// Trim each line, drop empty list markers, and fold any run of blank lines into one.
+		$lines         = array();
+		$pending_blank = false;
 		foreach ( preg_split( '/\R/u', $text ) as $line ) {
 			$line = trim( $line );
-			if ( '' !== $line ) {
-				$lines[] = $line;
+			if ( '-' === $line ) {
+				continue;
 			}
+			if ( '' === $line ) {
+				$pending_blank = array() !== $lines;
+				continue;
+			}
+			if ( $pending_blank ) {
+				$lines[] = '';
+			}
+			$lines[]       = $line;
+			$pending_blank = false;
 		}
 
 		return implode( "\n", $lines );

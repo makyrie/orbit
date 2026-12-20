@@ -1021,12 +1021,14 @@
 	 */
 	var IMPORT_TIMEOUT_MS = 12000;
 
-	/** Prefill keys mapped to the New Activity field each one fills. */
+	/**
+	 * Prefill keys mapped to the New Activity field each one fills. The street
+	 * address is never imported; the poster adds it, and Link carries the rest.
+	 */
 	var IMPORT_FIELDS = {
 		title: 'orbit-title',
 		date_time: 'orbit-date-time',
 		location_name: 'orbit-location-name',
-		location_address: 'orbit-location-address',
 		description: 'orbit-description',
 		url: 'orbit-url'
 	};
