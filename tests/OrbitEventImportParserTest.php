@@ -64,9 +64,10 @@ class OrbitEventImportParserTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A Luma-shaped page fills title, time, venue, address and plain description.
+	 * A Luma-shaped page fills title, time, venue and plain description, but
+	 * never the street address, which can go stale or be withheld.
 	 */
-	public function test_luma_shaped_page_fills_all_fields() {
+	public function test_luma_shaped_page_fills_all_fields_but_the_address() {
 		$result = Orbit_Event_Import_Parser::parse( $this->fixture( 'luma-event.html' ), self::FINAL_URL );
 
 		$this->assertTrue( $result['found'] );
@@ -75,7 +76,7 @@ class OrbitEventImportParserTest extends WP_UnitTestCase {
 		$this->assertSame( 'Spring Maker Meetup', $result['prefill']['title'] );
 		$this->assertSame( '2026-05-23T09:00', $result['prefill']['date_time'] );
 		$this->assertSame( 'Harbor Workshop', $result['prefill']['location_name'] );
-		$this->assertSame( '12 Quay Street, Yokohama, Kanagawa, 231-0001, JP', $result['prefill']['location_address'] );
+		$this->assertArrayNotHasKey( 'location_address', $result['prefill'] );
 		$this->assertSame(
 			"Join us for demos & coffee.\nBring something you made.\nLightning talks\nOpen bench",
 			$result['prefill']['description']
