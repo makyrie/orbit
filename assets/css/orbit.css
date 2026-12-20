@@ -465,7 +465,6 @@ button.orbit-btn-link {
 	border-bottom: var(--orbit-border-width) solid var(--orbit-color-border);
 }
 
-/* Field and button share a row; on narrow screens the button wraps below. */
 .orbit-import__row {
 	display: flex;
 	flex-wrap: wrap;

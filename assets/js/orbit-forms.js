@@ -1070,6 +1070,8 @@
 		var filled      = [];
 		var kept        = [];
 		var byHand      = [];
+		var linkFilled  = false;
+		var dateEmpty   = false;
 
 		Object.keys( IMPORT_FIELDS ).forEach( function ( key ) {
 			var field = form.querySelector( '#' + IMPORT_FIELDS[ key ] );
@@ -1087,14 +1089,16 @@
 					field.value = value;
 					// A datetime-local input rejects malformed values by emptying itself.
 					( field.value !== '' ? filled : byHand ).push( label );
+					linkFilled = linkFilled || ( key === 'url' && field.value !== '' );
 				} else if ( current !== value.trim() ) {
 					kept.push( label );
 				}
-				return;
+			} else if ( key !== 'url' && current === '' && ! ( key === 'date_time' && timeMissing ) ) {
+				byHand.push( label );
 			}
 
-			if ( key !== 'url' && current === '' && ! ( key === 'date_time' && timeMissing ) ) {
-				byHand.push( label );
+			if ( key === 'date_time' ) {
+				dateEmpty = field.value === '';
 			}
 		} );
 
@@ -1115,10 +1119,10 @@
 				parts.push( strings.nothingChanged );
 			}
 		}
-		if ( notes.indexOf( 'link_query_removed' ) !== -1 && filled.indexOf( strings.fields.url ) !== -1 ) {
+		if ( linkFilled && notes.indexOf( 'link_query_removed' ) !== -1 ) {
 			parts.push( strings.linkCleaned );
 		}
-		if ( timeMissing && form.querySelector( '#' + IMPORT_FIELDS.date_time ).value === '' ) {
+		if ( timeMissing && dateEmpty ) {
 			parts.push( strings.timeMissing );
 		}
 		if ( byHand.length ) {
@@ -1183,28 +1187,33 @@
 			} );
 	}
 
-	document.addEventListener( 'click', function ( e ) {
-		var button = e.target && e.target.closest ? e.target.closest( '[data-orbit-import-button]' ) : null;
-		if ( ! button ) {
-			return;
-		}
+	/**
+	 * Run the import for the region containing an element, in place of the
+	 * event's default action.
+	 *
+	 * @param {Event}       e  - Click or keydown event.
+	 * @param {HTMLElement} el - Element inside an import region.
+	 */
+	function importFrom( e, el ) {
 		e.preventDefault();
-		var region = button.closest( '[data-orbit-import]' );
+		var region = el.closest( '[data-orbit-import]' );
 		if ( region ) {
 			runImport( region );
+		}
+	}
+
+	document.addEventListener( 'click', function ( e ) {
+		var button = e.target && e.target.closest ? e.target.closest( '[data-orbit-import-button]' ) : null;
+		if ( button ) {
+			importFrom( e, button );
 		}
 	} );
 
 	// Enter (including a phone keyboard's Go key) in the import field imports
 	// instead of submitting the New Activity form.
 	document.addEventListener( 'keydown', function ( e ) {
-		if ( e.key !== 'Enter' || e.isComposing || ! e.target || e.target.id !== 'orbit-import-url' ) {
-			return;
-		}
-		e.preventDefault();
-		var region = e.target.closest( '[data-orbit-import]' );
-		if ( region ) {
-			runImport( region );
+		if ( e.key === 'Enter' && ! e.isComposing && e.target && e.target.id === 'orbit-import-url' ) {
+			importFrom( e, e.target );
 		}
 	} );
 } )();

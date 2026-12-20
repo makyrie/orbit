@@ -150,7 +150,7 @@ class Orbit_Event_Import_Parser {
 	 * @param array $events Collected events, by reference.
 	 */
 	private static function walk_json_ld( array $node, array &$events ) {
-		if ( array_keys( $node ) === range( 0, count( $node ) - 1 ) ) {
+		if ( self::is_list( $node ) ) {
 			foreach ( $node as $child ) {
 				if ( is_array( $child ) ) {
 					self::walk_json_ld( $child, $events );
@@ -257,7 +257,7 @@ class Orbit_Event_Import_Parser {
 			return $empty;
 		}
 
-		if ( array_keys( $location ) === range( 0, count( $location ) - 1 ) ) {
+		if ( self::is_list( $location ) ) {
 			$online = false;
 			foreach ( $location as $item ) {
 				if ( is_array( $item ) && self::is_virtual( $item ) ) {
@@ -352,6 +352,20 @@ class Orbit_Event_Import_Parser {
 		}
 
 		return sprintf( '%s-%s-%sT%s:%s', $m[1], $m[2], $m[3], $m[4], $m[5] );
+	}
+
+	/**
+	 * Whether an array is a JSON list (keys 0..n-1 in order) rather than an object.
+	 *
+	 * Like array_is_list(), which is native only from PHP 8.1, except that an
+	 * empty array is not a list here (range( 0, -1 ) is [0, -1]); either way it
+	 * holds no events or locations.
+	 *
+	 * @param array $value Decoded JSON value.
+	 * @return bool
+	 */
+	private static function is_list( array $value ) {
+		return array_keys( $value ) === range( 0, count( $value ) - 1 );
 	}
 
 	/**
