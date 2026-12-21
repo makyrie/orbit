@@ -402,6 +402,17 @@ class Orbit_Shortcodes {
 				echo '<p class="orbit-my-response">' . esc_html( $response_label ) . '</p>';
 			}
 
+			if ( $is_mine && current_user_can( 'orbit_manage_activity' ) ) {
+				$edit_label = sprintf(
+					/* translators: %s: activity title */
+					__( 'Edit %s', 'orbit' ),
+					$activity->title
+				);
+				echo '<p class="orbit-activity-card__actions"><a class="orbit-btn-link" href="' . esc_url( home_url( '/edit-activity/?id=' . $activity->id ) ) . '" aria-label="' . esc_attr( $edit_label ) . '">';
+				echo esc_html__( 'Edit', 'orbit' );
+				echo '</a></p>';
+			}
+
 			echo '</div>';
 		}
 
@@ -1677,6 +1688,20 @@ class Orbit_Shortcodes {
 			echo esc_html( $profile->display_name ) . '</a></p>';
 		}
 
+		// Owner bar: the poster sees Edit (and Cancel while it's active) on
+		// their own activity, matching the owner bar on their profile page.
+		// The edit page and the cancel endpoint run their own ownership checks.
+		$is_own_activity = $viewer_id && $profile && (int) $profile->user_id === $viewer_id;
+		if ( $is_own_activity && current_user_can( 'orbit_manage_activity' ) ) {
+			echo '<div class="orbit-notice orbit-notice-owner">';
+			echo '<span class="orbit-notice-owner__tag">' . esc_html__( 'This is your activity.', 'orbit' ) . '</span> ';
+			echo '<a class="orbit-btn orbit-btn-sm" href="' . esc_url( home_url( '/edit-activity/?id=' . $activity->id ) ) . '">' . esc_html__( 'Edit', 'orbit' ) . '</a>';
+			if ( 'active' === $activity->status ) {
+				echo ' <button type="button" class="orbit-btn-link orbit-btn-link--danger" data-orbit-cancel="' . esc_attr( $activity->id ) . '">' . esc_html__( 'Cancel activity', 'orbit' ) . '</button>';
+			}
+			echo '</div>';
+		}
+
 		echo '<span class="orbit-tier-badge orbit-tier-' . esc_attr( $activity->tier ) . '">' . esc_html( $tier_label ) . '</span>';
 
 		if ( $activity->description ) {
@@ -1743,7 +1768,6 @@ class Orbit_Shortcodes {
 		}
 
 		// Subscribe CTA for non-subscribers (not shown to the poster).
-		$is_own_activity = $viewer_id && $profile && (int) $profile->user_id === $viewer_id;
 		if ( ! $subscription && $profile && ! $is_own_activity ) {
 			$subscribe_url = Orbit_Profile::share_url( $profile );
 			echo '<p class="orbit-cta">';

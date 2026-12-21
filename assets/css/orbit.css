@@ -736,6 +736,15 @@ h3.orbit-activity-title {
 	color: var(--orbit-color-success);
 }
 
+/* Edit link on the poster's own dashboard cards, aligned with the card text. */
+.orbit-activity-card__actions {
+	margin: 0.25em 0 0;
+}
+
+.orbit-activity-card__actions .orbit-btn-link {
+	padding-left: 0;
+}
+
 .orbit-btn-retract {
 	background-color: transparent;
 	color: var(--orbit-color-muted);
